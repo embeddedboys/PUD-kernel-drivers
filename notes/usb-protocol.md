@@ -205,7 +205,7 @@ usb_bulk_msg(udev, usb_rcvbulkpipe(udev, EP2_IN_ADDR), data, len, &actual_length
 | `0x02` | `PUD_CMD_GET_CAPS` | `struct pud_caps`（共 **32** 字节：前 16 是 magic / proto_ver / frame_max / decoder_type，其后是面板参数；老固件只回前 16 字节） | 是 |
 | `0x03` | `PUD_CMD_SET_PARAM` | **控制 OUT**（`REQ_SET_PARAM`），载荷 `struct pud_params`（**8 B**）：运行期改亮度/旋转/解码器 | 否 |
 | `0x04` | `PUD_CMD_GET_PARAM` | `struct pud_param_state`（**12 B**）：读回上一笔 `SET_PARAM` 的结果 | 否 |
-| `0x05` | `PUD_CMD_GET_QOID` | `struct pud_qoid_state`（**60 B**）：`DECODER_TYPE 6` 的每个字典窗口持有哪条带（`magic`/`slots`/`serial[4]`/`len[4]`/`valid[4]`/`window`）。设备**已应答**；没有字典窗口的构建回 magic + 零 `slots`，所以主机能区分"没有窗口"与"不认这条命令" | 否 |
+| `0x05` | `PUD_CMD_GET_QOID` | `struct pud_qoid_state`（**60 B**，含 `magic`/`slots`/`serial[4]`/`len[4]`/`valid[4]`/`window`）。旧类型 6 固件回报字典窗口。当前固件保留该布局，除 magic 外各字段为 0 | 否 |
 | 其他 | — | 固件回**零长度包**（主机读回短包 → 判定不支持） | — |
 
 **`0x03`–`0x05` 是设备侧已实现、驱动侧尚未发送的命令**（本仓只定义 `0x01`/`0x02`）。
@@ -231,7 +231,7 @@ struct pud_caps {
     u32 proto_ver;      /* PUD_PROTO_VER = 2（固件与驱动必须一致） */
     u32 frame_max;      /* 单次 EP1 传输上限（含 12 B header）：RP2350 65536 / RP2040 32768 */
     u32 decoder_type;   /* PUD_DECODER_*: 0 tjpgd, 1 JPEGDEC, 2 LZ4, 3 QOI, 4 RLE,
-                           5 QOI+deflate, 6 QOI+deflate+跨帧字典（5/6 设备侧实验） */
+                           5 QOI+deflate, 6 QOI+deflate+跨帧字典（5/6 保留给旧实验固件） */
 
     /* 前 16 字节之后的字段是后来追加的；只回 16 字节的老固件仍然合法。 */
     u16 xres;           /* 面板在它被驱动的坐标系下的尺寸 */
@@ -261,10 +261,9 @@ struct pud_caps {
   （见 [encoders.md](encoders.md)）。
   6 的第二层**不能用内核 zlib**（没有 `Z_FIXED`、没有 `deflateSetDictionary`），由自带的
   `tinyc.c` 做。
-  设备没报能力时按 QOI（固件默认）。这个数字是协议字段，**不要重排**；5 和 6 都是追加的值，
-  老固件不会报它们。
+  设备没报能力时按 QOI（固件默认）。这个数字是协议字段，**保留已有编号**。主机继续识别旧实验固件上报的 5/6。
 
-### `DECODER_TYPE 6` 的载荷子头
+### 旧 `DECODER_TYPE 6` 固件的载荷子头
 
 EP1 载荷 = **16 B 子头 + raw deflate 流**，子头就在 EP1 header 之后（`PUD_EP1_HEADER_SIZE` 是 12，
 子头不计入它）：
